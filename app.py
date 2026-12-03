@@ -1,8 +1,11 @@
+import csv
+import io
 import json
 import os
 import random
 import time
 from datetime import datetime
+import pandas as pd
 import streamlit as st
 
 st.set_page_config(
@@ -166,6 +169,20 @@ def adicionar_ao_ranking(nome_grupo, integrantes, acertos, pontos, historico):
     salvar_ranking(ranking)
     return ranking
 
+def gerar_tabela_participantes(ranking):
+    linhas = []
+    for pos, entry in enumerate(ranking, start=1):
+        medalha = "🥇 1º" if pos == 1 else "🥈 2º" if pos == 2 else "🥉 3º" if pos == 3 else f"🏅 {pos}º"
+        linhas.append({
+            "Posição": medalha,
+            "Grupo": entry["grupo"],
+            "Integrantes": entry["integrantes"],
+            "Acertos": f"{entry['acertos']}/{len(CASOS)}",
+            "Pontos": entry["pontos"],
+            "Data/Hora": entry["data"]
+        })
+    return pd.DataFrame(linhas)
+
 def formatar_tempo(segundos):
     segundos = max(0, int(segundos))
     minutos, seg = divmod(segundos, 60)
@@ -251,6 +268,14 @@ if st.session_state.tela == "cadastro":
     st.markdown("- É obrigatório **selecionar a classificação e escrever uma justificativa** antes de ver o gabarito.")
     st.markdown("- Quanto mais rápido responder, **mais pontos** ganha (até 150 pontos por caso).")
     st.markdown("- Ao final, você verá a revisão dos casos que errou ou deixou estourar o tempo e o ranking será salvo. Boa sorte! 🍀")
+
+    ranking_existente = carregar_ranking()
+    if ranking_existente:
+        st.markdown("---")
+        with st.expander(f"👥 Ver grupos já cadastrados e placar atual ({len(ranking_existente)} grupo(s))"):
+            df_inicio = gerar_tabela_participantes(ranking_existente)
+            st.dataframe(df_inicio, use_container_width=True, hide_index=True)
+
     st.stop()
 
 # ============================================================
@@ -444,23 +469,36 @@ if st.session_state.tela == "resultado":
 # TELA 4: RANKING
 # ============================================================
 if st.session_state.tela == "ranking":
-    st.title("🏆 Ranking do Game Show")
+    st.title("🏆 Ranking e Participantes")
     ranking = carregar_ranking()
 
     if not ranking:
         st.info("Nenhum grupo no ranking ainda.")
     else:
-        for i, entry in enumerate(ranking, 1):
-            medalha = "🥇" if i == 1 else "🥈" if i == 2 else "🥉" if i == 3 else "🏅"
-            st.markdown(f"### {medalha} {i}º lugar: {entry['grupo']}")
-            st.markdown(f"**Integrantes:** {entry['integrantes']}")
-            st.markdown(
-                f"**Acertos:** {entry['acertos']}/{len(CASOS)} | "
-                f"**Pontos:** {entry['pontos']} | **Data:** {entry['data']}"
-            )
-            st.markdown("---")
+        st.subheader("📋 Tabela de Grupos e Integrantes")
+        df_ranking = gerar_tabela_participantes(ranking)
+        st.dataframe(df_ranking, use_container_width=True, hide_index=True)
 
+        csv_buffer = io.StringIO()
+        df_ranking.to_csv(csv_buffer, index=False, sep=";", encoding="utf-8-sig")
+        st.download_button(
+            label="📥 Baixar Tabela de Grupos e Integrantes (CSV)",
+            data=csv_buffer.getvalue().encode("utf-8-sig"),
+            file_name="grupos_integrantes_ranking.csv",
+            mime="text/csv"
+        )
+
+        st.markdown("---")
+        with st.expander("📝 Ver justificativas enviadas por cada grupo"):
+            for entry in ranking:
+                st.markdown(f"#### {entry['grupo']} ({entry['integrantes']})")
+                for j in entry.get("justificativas", []):
+                    icone = "✅" if j["acertou"] else "❌"
+                    st.markdown(f"- {icone} **{j['caso']}** — Resposta: *{j['escolha']}* (Gabarito: *{j['correta']}*)")
+                    st.caption(f"Justificativa: {j['justificativa']}")
+
+    st.markdown("---")
     if st.button("Jogar novamente (novo grupo)", type="primary"):
         resetar_para_cadastro()
 
-    st.caption("O ranking e as justificativas são salvos localmente no servidor e persistem entre sessões.")
+    st.caption("O ranking e as justificativas ficam salvos na sessão do servidor; baixe o CSV ao final da aula para manter registro permanente.")
